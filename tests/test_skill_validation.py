@@ -44,6 +44,7 @@ EXPECTED_SKILLS = {
     "infer-sglang-hw-adapt",
     "infer-model-adapt",
     "infer-day0-adapt",
+    "fl-pr-verify",
     "infer-precision-check",
     "infer-vllm-plugin-upgrade",
     "infer-sglang-plugin-upgrade",
