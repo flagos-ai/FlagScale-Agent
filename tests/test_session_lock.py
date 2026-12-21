@@ -31,12 +31,14 @@ from flagscale_agent.react.session import (
 )
 
 # Child snippet run in a SEPARATE process to test cross-process exclusion.
+# Uses the portable helper so the test also runs on Windows (no fcntl there).
 _CHILD_TRY = r"""
-import fcntl, json, os, sys
+import json, os, sys
+from flagscale_agent.react.file_lock import lock_exclusive_nb
 lp = sys.argv[1]
 fd = os.open(lp, os.O_CREAT | os.O_RDWR, 0o644)
 try:
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    lock_exclusive_nb(fd)
     print(json.dumps({"acquired": True}))
 except OSError as e:
     print(json.dumps({"acquired": False, "errno": e.errno}))
