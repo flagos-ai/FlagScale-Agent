@@ -18,7 +18,6 @@ Layout:
   <project_root>/.flagscale/sessions/{session_id}/conversation.json
 """
 
-import fcntl
 import json
 import os
 import shutil
@@ -29,6 +28,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from flagscale_agent.react.file_lock import lock_exclusive_nb, unlock
 from flagscale_agent.react.paths import get_sessions_root
 
 
@@ -53,6 +53,8 @@ def get_session_dir(session_id: str) -> str:
 # Verified on the session NFS store: cross-process acquisition is denied
 # (BlockingIOError), and the kernel releases the lock automatically when the
 # holder process dies (SIGKILL included) — no stale-lock cleanup needed.
+# On Windows, file_lock uses msvcrt.locking instead (no fcntl there); the OS
+# likewise releases it when the holder's handle closes or the process exits.
 
 SESSION_LOCK_FILE = ".session.lock"
 
@@ -87,7 +89,7 @@ def acquire_session_lock(session_dir: str) -> int:
 
     Returns the lock fd — the caller MUST keep it open for the lifetime of
     the binding and pass it to release_session_lock(). flock is released
-    automatically by the kernel if the process dies.
+    automatically by the OS if the process dies.
 
     Raises SessionLockedError if another live process holds the lock.
     """
@@ -95,7 +97,7 @@ def acquire_session_lock(session_dir: str) -> int:
     lock_path = os.path.join(session_dir, SESSION_LOCK_FILE)
     fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_exclusive_nb(fd)
     except OSError as e:
         os.close(fd)
         raise SessionLockedError(session_dir, _read_lock_owner(session_dir)) from e
@@ -116,7 +118,7 @@ def acquire_session_lock(session_dir: str) -> int:
 def release_session_lock(fd: int) -> None:
     """Release a lock acquired by acquire_session_lock (idempotent-ish)."""
     try:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        unlock(fd)
     except OSError:
         pass
     finally:
@@ -212,10 +214,10 @@ def get_session_lock_holder(session_dir: str) -> Optional[dict]:
         return None
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_exclusive_nb(fd)
         except OSError:
             return _read_lock_owner(session_dir)
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        unlock(fd)
         return None
     finally:
         os.close(fd)

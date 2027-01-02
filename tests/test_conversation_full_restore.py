@@ -8,12 +8,23 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+# Fake agents created in a test; the fixture releases their session locks.
+_agents = []
+
 
 @pytest.fixture
 def session_dir():
     """Create a temporary session directory."""
     with tempfile.TemporaryDirectory() as d:
         yield d
+        # _restore_session takes a real session lock on the fake agent. Release
+        # it before cleanup: Windows cannot delete a file that is still open.
+        from flagscale_agent.react.session import release_session_lock
+
+        while _agents:
+            fd = _agents.pop()._session_lock_fd
+            if isinstance(fd, int):
+                release_session_lock(fd)
 
 
 def _make_agent_mock(session_dir):
@@ -21,6 +32,7 @@ def _make_agent_mock(session_dir):
     from flagscale_agent.react.history import HistoryManager
 
     agent = MagicMock()
+    _agents.append(agent)
     agent.history = HistoryManager(max_context_tokens=200000)
     agent._session_id = "test123"
     agent._session_dir = session_dir
